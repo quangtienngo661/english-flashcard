@@ -2,11 +2,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import en from '../../messages/en.json';
 import vi_ from '../../messages/vi.json';
 
-// The OG image alt is the message the image route reads (`Metadata.ogAlt`, [locale]/opengraph-image.tsx).
+// The OG image alt and legal/sources copy come from the message files (`messages/{vi,en}.json`).
 vi.mock('next-intl/server', () => ({
-  getTranslations: async ({ locale, namespace }: { locale: 'vi' | 'en'; namespace: 'Metadata' }) => (key: 'ogAlt') =>
-    ({ vi: vi_, en })[locale][namespace][key],
+  getTranslations: async ({ locale, namespace }: { locale: 'vi' | 'en'; namespace: 'Metadata' | 'Legal' | 'Sources' }) => (key: string) =>
+    (({ vi: vi_, en })[locale][namespace] as Record<string, string>)[key],
 }));
+
+// Page and layout modules import UI trees (`react-markdown`, `AppProviders`) unused by `metadata` / `generateMetadata`.
+vi.mock('@/app-shell/AppIntl', () => ({ AppIntl: () => null }));
+vi.mock('@/app-shell/AppProviders', () => ({ AppProviders: () => null }));
+vi.mock('@/site/legal/LegalDraft', () => ({ LegalDraft: () => null }));
+vi.mock('@/site/legal/LegalLayout', () => ({ LegalLayout: () => null }));
+vi.mock('@/site/sources/SourcesPage', () => ({ SourcesPage: () => null }));
 
 // Design §11, M8.8: each public page declares its own canonical, hreflang and OG url, because a page's `alternates` and `openGraph` replace
 // the root layout's whole objects. `site.indexable` is read when `lib/site` loads, so each case reloads the modules.
@@ -16,7 +23,10 @@ async function load(indexable: boolean) {
   return import('./metadata');
 }
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 const PRIVACY = { path: '/privacy', title: 'Chính sách bảo mật', description: 'Dữ liệu Wordmet thu thập.' };
 
@@ -77,5 +87,54 @@ describe('authMetadata (sign-in pages: title and description, no canonical to th
       openGraph: { type: 'website', siteName: 'Wordmet', title: 'Đăng nhập', description: 'd', locale: 'vi_VN', images: ogImage('vi') },
       twitter: { card: 'summary_large_image', title: 'Đăng nhập', description: 'd', images: ogImage('vi') },
     });
+  });
+});
+
+describe('learner app layout metadata (SEO A4)', () => {
+  it('sets noindex and drops the inherited root layout canonical and hreflang', async () => {
+    const { metadata } = await import('../app/[locale]/app/layout.app');
+    expect(metadata).toEqual({
+      alternates: {},
+      robots: { index: false, follow: false },
+    });
+  });
+});
+
+describe('terms and sources page metadata (SEO A5)', () => {
+  const legal = {
+    version: '3',
+    effective_date: '2026-11-20',
+    privacy: { vi: '# Chính sách', en: null },
+    terms: { vi: '# Điều khoản', en: null },
+  };
+
+  async function loadPage<T>(indexable: boolean, importer: () => Promise<T>): Promise<T> {
+    vi.resetModules();
+    vi.stubEnv('NEXT_PUBLIC_INDEXABLE', indexable ? 'true' : '');
+    return importer();
+  }
+
+  it.each(['vi', 'en'] as const)('/%s/terms is indexable when NEXT_PUBLIC_INDEXABLE is true', async (locale) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(legal)));
+    const { generateMetadata } = await loadPage(true, () => import('../app/[locale]/(site)/(pages)/terms/page'));
+    const meta = await generateMetadata({ params: Promise.resolve({ locale }) });
+    expect(meta.robots).toEqual({ index: true, follow: true });
+    expect(meta.alternates).toEqual({
+      canonical: `/${locale}/terms`,
+      languages: { vi: '/vi/terms', en: '/en/terms' },
+    });
+  });
+
+  it('/vi/terms stays noindex when NEXT_PUBLIC_INDEXABLE is off', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(legal)));
+    const { generateMetadata } = await loadPage(false, () => import('../app/[locale]/(site)/(pages)/terms/page'));
+    const meta = await generateMetadata({ params: Promise.resolve({ locale: 'vi' }) });
+    expect(meta.robots).toEqual({ index: false, follow: false });
+  });
+
+  it('/vi/sources stays noindex even when NEXT_PUBLIC_INDEXABLE is true', async () => {
+    const { generateMetadata } = await loadPage(true, () => import('../app/[locale]/(site)/(pages)/sources/page'));
+    const meta = await generateMetadata({ params: Promise.resolve({ locale: 'vi' }) });
+    expect(meta.robots).toEqual({ index: false, follow: false });
   });
 });

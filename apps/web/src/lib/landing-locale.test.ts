@@ -52,33 +52,76 @@ describe('sitemap (design §11)', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('adds /vi/privacy with the effective date of the published text when the site is indexable', async () => {
+  it('adds /vi and /en privacy and terms with the effective date when the site is indexable', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(legal)));
     const sitemap = await loadSitemap(true);
     const entries = await sitemap();
-    expect(entries.map((entry) => entry.url)).toEqual(['https://wordmet.com/vi', 'https://wordmet.com/en', 'https://wordmet.com/vi/privacy']);
+    expect(entries.map((entry) => entry.url)).toEqual([
+      'https://wordmet.com/vi',
+      'https://wordmet.com/en',
+      'https://wordmet.com/vi/privacy',
+      'https://wordmet.com/en/privacy',
+      'https://wordmet.com/vi/terms',
+      'https://wordmet.com/en/terms',
+    ]);
     expect(entries[0]).not.toHaveProperty('lastModified');
     expect(entries[0]?.alternates?.languages).toEqual({ vi: 'https://wordmet.com/vi', en: 'https://wordmet.com/en' });
-    expect(entries[2]?.lastModified).toBe('2026-11-10');
-    expect(entries[2]?.alternates?.languages).toEqual({ vi: 'https://wordmet.com/vi/privacy', en: 'https://wordmet.com/en/privacy' });
+
+    const privacyLanguages = { vi: 'https://wordmet.com/vi/privacy', en: 'https://wordmet.com/en/privacy' };
+    const termsLanguages = { vi: 'https://wordmet.com/vi/terms', en: 'https://wordmet.com/en/terms' };
+    expect(entries[2]).toEqual({
+      url: 'https://wordmet.com/vi/privacy',
+      lastModified: '2026-11-10',
+      changeFrequency: 'yearly',
+      priority: 0.3,
+      alternates: { languages: privacyLanguages },
+    });
+    expect(entries[3]).toEqual({
+      url: 'https://wordmet.com/en/privacy',
+      lastModified: '2026-11-10',
+      changeFrequency: 'yearly',
+      priority: 0.3,
+      alternates: { languages: privacyLanguages },
+    });
+    expect(entries[4]).toEqual({
+      url: 'https://wordmet.com/vi/terms',
+      lastModified: '2026-11-10',
+      changeFrequency: 'yearly',
+      priority: 0.3,
+      alternates: { languages: termsLanguages },
+    });
+    expect(entries[5]).toEqual({
+      url: 'https://wordmet.com/en/terms',
+      lastModified: '2026-11-10',
+      changeFrequency: 'yearly',
+      priority: 0.3,
+      alternates: { languages: termsLanguages },
+    });
   });
 
-  it('keeps /vi/privacy without a date when the API cannot be read or has no effective date', async () => {
+  it('keeps privacy and terms without a date when the API cannot be read or has no effective date', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('fetch failed'); }));
     let entries = await (await loadSitemap(true))();
-    expect(entries.map((entry) => new URL(entry.url).pathname)).toEqual(['/vi', '/en', '/vi/privacy']);
-    expect(entries[2]).not.toHaveProperty('lastModified');
+    expect(entries.map((entry) => new URL(entry.url).pathname)).toEqual([
+      '/vi',
+      '/en',
+      '/vi/privacy',
+      '/en/privacy',
+      '/vi/terms',
+      '/en/terms',
+    ]);
+    for (const entry of entries.slice(2)) expect(entry).not.toHaveProperty('lastModified');
 
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...legal, effective_date: null })));
     entries = await (await loadSitemap(true))();
-    expect(entries[2]).not.toHaveProperty('lastModified');
+    for (const entry of entries.slice(2)) expect(entry).not.toHaveProperty('lastModified');
   });
 
-  it('never lists the Terms or the Sources page while they are noindex', async () => {
+  it('never lists the Sources page while it is noindex', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json(legal)));
     const paths = (await (await loadSitemap(true))()).map((entry) => new URL(entry.url).pathname);
-    expect(paths).not.toContain('/vi/terms');
     expect(paths).not.toContain('/vi/sources');
+    expect(paths).not.toContain('/en/sources');
   });
 
   it('reads the published text so the build can keep it (a no-store read would render the sitemap per request)', async () => {
