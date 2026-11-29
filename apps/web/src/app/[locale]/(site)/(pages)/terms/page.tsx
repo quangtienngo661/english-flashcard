@@ -15,9 +15,9 @@ export async function generateMetadata({ params }: { params: Promise<{ locale: s
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) return {};
   const [legal, t] = await Promise.all([getLegal(), getTranslations({ locale, namespace: 'Legal' })]);
-  // Design §11: the draft notice describes the page while nothing is published or the API does not answer. noindex until launch.
+  // Design §11: the draft notice describes the page while nothing is published or the API does not answer.
   const description = legal ? t('termsLead') : t('draftNotice');
-  return pageMetadata(locale, { path: '/terms', title: t('termsTitle'), description, index: false });
+  return pageMetadata(locale, { path: '/terms', title: t('termsTitle'), description, index: true });
 }
 
 export default async function TermsPage({ params }: { params: Promise<{ locale: string }> }) {

@@ -6,7 +6,8 @@ import { AppProviders } from '@/app-shell/AppProviders';
 import { THEME_SCRIPT } from '@/app-shell/theme/theme-script';
 
 // Learner app root (design §4.1). Only in builds with NEXT_PUBLIC_LEARNER_APP=on (D21).
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+// `alternates: {}` clears the root layout's canonical and hreflang so /app pages carry no canonical (like `authMetadata`).
+export const metadata: Metadata = { alternates: {}, robots: { index: false, follow: false } };
 
 export default async function LearnerAppLayout({ children }: { children: ReactNode }) {
   // Rendered per request, so every response of /app carries its own CSP nonce (launch prep B design §5.4); the landing stays static.

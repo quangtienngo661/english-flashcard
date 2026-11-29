@@ -15,13 +15,14 @@ describe('public/_headers (LA1#12)', () => {
     expect(rules).toEqual(['/*']);
   });
 
-  it('sets these four headers and no others, word for word', () => {
+  it('sets these five headers and no others, word for word', () => {
     const headers = lines.filter((line) => /^\s/.test(line)).map((line) => line.trim());
     expect(headers).toEqual([
       `Content-Security-Policy: ${CSP}`,
       'X-Content-Type-Options: nosniff',
       'Referrer-Policy: strict-origin-when-cross-origin',
       'Permissions-Policy: camera=(), microphone=(), geolocation=()',
+      'X-Robots-Tag: noindex, nofollow',
     ]);
   });
 
@@ -29,5 +30,19 @@ describe('public/_headers (LA1#12)', () => {
     expect(CSP.match(/script-src/g)).toHaveLength(1);
     expect(file).toContain("script-src 'self' https://challenges.cloudflare.com");
     expect(file).toContain('frame-src https://challenges.cloudflare.com');
+  });
+});
+
+describe('search engine blocking (SEO A1)', () => {
+  it('public/robots.txt disallows every path for every crawler', () => {
+    const robots = readFileSync(resolve(process.cwd(), 'public/robots.txt'), 'utf8').replace(/\r\n/g, '\n');
+    const robotLines = robots.split('\n').filter((line) => line.trim() !== '');
+    expect(robotLines).toEqual(['User-agent: *', 'Disallow: /']);
+  });
+
+  it('index.html carries a noindex, nofollow robots meta tag in <head>', () => {
+    const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
+    const head = html.match(/<head>([\s\S]*?)<\/head>/i)?.[1] ?? '';
+    expect(head).toContain('<meta name="robots" content="noindex, nofollow" />');
   });
 });
