@@ -6,8 +6,9 @@ import { site } from '@/lib/site';
 const absolute = (path: string) => new URL(path, site.url).toString();
 
 /**
- * Design §11: only indexable pages. The home page lists the locales with a landing (`LANDING_LOCALES`: vi and en). The Privacy Policy joins once the site is indexable, dated by the published text's effective date
- * when the API answers at build; the Terms and the Sources page join only when their `noindex` goes (a launch item, deploy-checklist.md).
+ * Design §11: only indexable pages. The home page lists the locales with a landing (`LANDING_LOCALES`: vi and en). Privacy Policy and
+ * Terms of Use join in both locales once the site is indexable, dated by the published text's effective date when the API answers at
+ * build; the Sources page stays out while it is `noindex`.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const languages = Object.fromEntries(LANDING_LOCALES.map((l) => [l, absolute(`/${l}`)]));
@@ -21,12 +22,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // 'force-cache': read once at build, so the sitemap stays static; no answer only drops the date.
   const effectiveDate = (await fetchLegal('force-cache'))?.effective_date;
-  pages.push({
-    url: absolute('/vi/privacy'),
-    ...(effectiveDate ? { lastModified: effectiveDate } : {}),
-    changeFrequency: 'yearly',
-    priority: 0.3,
-    alternates: { languages: { vi: absolute('/vi/privacy'), en: absolute('/en/privacy') } },
-  });
+  for (const path of ['/privacy', '/terms'] as const) {
+    const alternates = { languages: Object.fromEntries(LANDING_LOCALES.map((l) => [l, absolute(`/${l}${path}`)])) };
+    for (const locale of LANDING_LOCALES) {
+      pages.push({
+        url: absolute(`/${locale}${path}`),
+        ...(effectiveDate ? { lastModified: effectiveDate } : {}),
+        changeFrequency: 'yearly',
+        priority: 0.3,
+        alternates,
+      });
+    }
+  }
   return pages;
 }
