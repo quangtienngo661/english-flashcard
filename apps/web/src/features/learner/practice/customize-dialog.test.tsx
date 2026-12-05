@@ -218,6 +218,13 @@ describe('Tùy chỉnh phiên: question types', () => {
 });
 
 describe('Tùy chỉnh phiên: Câu AI viết', () => {
+  // LATER (0:00 on 1/12) must be a later day than today, so the copy names the day.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-10T05:00:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
   it('starts at 0 with the AI rows off; the caption gives the most and the units left', async () => {
     const { dialog } = await open('Luyện tất cả');
     expect(within(dialog).getByRole('textbox', { name: 'Câu AI viết' })).toHaveValue('0');
