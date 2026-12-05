@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi as vitest } from 'vitest';
 import vi from '../../../messages/vi.json';
 import { makeMe, problem, rateLimited, type Call } from '../../auth/test-support';
 import { renderApp } from '../staff/test-utils';
@@ -38,6 +38,13 @@ async function fillEnd(day = '2026-12-01', reason = 'Giải IELTS') {
 const submit = () => screen.getByRole('button', { name: n.submit });
 
 describe('new grant dialog', { timeout: 20_000 }, () => {
+  // The end dates below (2026-12-01) must stay in the future: pin today to the fixtures' day.
+  beforeEach(() => {
+    vitest.useFakeTimers({ toFake: ['Date'] });
+    vitest.setSystemTime(new Date('2026-10-27T03:00:00Z'));
+  });
+  afterEach(() => vitest.useRealTimers());
+
   it('§6.11: the list page has a [Cấp mới] that opens the dialog at /entitlements/new', async () => {
     const r = renderApp('/entitlements', base);
     await userEvent.click((await screen.findAllByRole('button', { name: n.open }))[0]!);
