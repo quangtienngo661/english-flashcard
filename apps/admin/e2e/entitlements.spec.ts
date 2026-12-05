@@ -106,6 +106,8 @@ test.describe('Cấp gói và lượt (A/78)', () => {
     expect(await seriousViolations(page)).toEqual([]);
   });
   test('admin: Cấp mới → lookup → 409 asks A/79b → resend with the flag; axe clean', async ({ page }) => {
+    // The end date 2026-12-01 below must stay in the future: pin today to the fixtures' day.
+    await page.clock.setFixedTime(new Date('2026-10-27T03:00:00Z'));
     await signedInAs(page, 'admin', {
       ...base,
       [`GET ${USAGE}`]: () => usage,

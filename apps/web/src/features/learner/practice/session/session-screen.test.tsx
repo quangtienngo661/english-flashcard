@@ -196,6 +196,13 @@ describe('PracticeSession, the rebuilt screen (M5.4)', () => {
 });
 
 describe('M6.9: the calendar button in the session bar (phone, Figma 95:344)', () => {
+  // The calendar opens on the current month: pin today in November 2026.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-08T03:00:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
   const typeWord = { item_id: 'item-8', round: 1, position: 8, type: 'type_word', prompt_style: 'meaning',
     prompt: { kind: 'type_meaning', meaning: 'xấu đi', meaning_language: 'vi', context_label: null },
     hints_available: hints, hint_level: 0, state: 'unanswered', tries: 0, reportable: true, ai: false };
