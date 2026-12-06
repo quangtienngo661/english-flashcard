@@ -2154,7 +2154,10 @@
       "session_max_mode": "Bằng số từ: tối đa là số từ của phạm vi người học chọn, không quá 100",
       "ai_max_fixed": "không vượt số câu của phiên",
       "ai_max_percent": "làm tròn xuống",
-      "ai_placement": "Để người học chọn: hộp Tùy chỉnh phiên hiện Rải đều / Ngẫu nhiên khi người học chọn ít nhất 1 câu AI"
+      "ai_placement": "Để người học chọn: hộp Tùy chỉnh phiên hiện Rải đều / Ngẫu nhiên khi người học chọn ít nhất 1 câu AI",
+      "pro_price_1m_vnd": "Đổi giá xong, chạy workflow Deploy để trang chủ và Google thấy giá mới.",
+      "pro_price_3m_vnd": "Đổi giá xong, chạy workflow Deploy để trang chủ và Google thấy giá mới.",
+      "pro_price_12m_vnd": "Đổi giá xong, chạy workflow Deploy để trang chủ và Google thấy giá mới."
     },
     "zeroMeaning": {
       "ai_prefetch_count": "tắt",
@@ -2706,7 +2709,23 @@
       },
       "weekOf": "Từ {date}",
       "rate": "{percent} ({count}/{size})",
-      "blank": "“—”: nhóm chưa tới ngày +7 / +30, hoặc không có ai đăng ký."
+      "blank": "“—”: nhóm chưa tới ngày +7 / +30, hoặc không có ai đăng ký.",
+      "pilot": {
+        "activated": "Kích hoạt (học trong 1 ngày đầu)",
+        "aiSessions": "Phiên có câu AI",
+        "ordersByWeek": "Đơn tạo / đã trả theo tuần",
+        "recallByLevel": "Nhớ khi tới hạn, theo cấp",
+        "loadFailed": "Không tải được số liệu pilot.",
+        "cols": {
+          "week": "Tuần",
+          "verified": "Xác nhận email",
+          "ordersCreated": "Đơn tạo",
+          "ordersPaid": "Đơn đã trả",
+          "level": "Cấp",
+          "dueAnswers": "Lượt trả lời tới hạn",
+          "remembered": "Nhớ"
+        }
+      }
     },
     "cols": {
       "operation": "Thao tác",

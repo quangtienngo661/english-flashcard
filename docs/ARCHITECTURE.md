@@ -229,6 +229,22 @@ The original write map (who may write what, and reads from whom) is in [system-s
 liệu". Two points worth keeping in mind: Content Pipeline writes the catalog only through Content's operations; the provider cost ledger
 (`ai_calls`) is separate from the learner unit ledger (`usage_records`) because the two counts differ when a call is retried.
 
+#### Ngoại lệ truy cập bảng chéo module
+
+Tất cả các ngoại lệ dưới đây đều là **đọc** (không ghi chéo module), được ghi nhận từ audit kiến trúc 23/11/2026 (`ARC-01`):
+
+| File:dòng | Bảng | Lý do | Cách thay thế nếu gỡ ngoại lệ |
+|---|---|---|---|
+| `apps/api/src/content-pipeline/import/row-processor.ts:122` | `entry` (`content`) | Kiểm tra `entry` đã tồn tại trong cùng transaction nhập CSV trước khi ghi dòng | Export method đọc/lookup `entry` nhận `tx` từ `ContentService` |
+| `apps/api/src/content-pipeline/import/row-processor.ts:124` | `entryInflection` (`content`) | Kiểm tra biến thể từ đã tồn tại khi xử lý dòng CSV trong cùng `tx` | Export method kiểm tra biến thể từ nhận `tx` từ `ContentService` |
+| `apps/api/src/content-pipeline/import/row-processor.ts:166` | `entry` (`content`) | Tra cứu `entry` gốc cho cột liên kết `form_of` trong cùng `tx` | Export method tìm `entry` theo `(lemma, pos)` nhận `tx` từ `ContentService` |
+| `apps/api/src/content-pipeline/inflections/inflections-backfill.handler.ts:41` | `entry` (`content`) | Quét theo lô các `entry` cần bổ sung biến thể trong job nền | Export iterator/batch reader cho `entry` từ `ContentService` |
+| `apps/api/src/content-pipeline/inflections/inflections-backfill.handler.ts:53` | `entryInflection` (`content`) | Đọc các biến thể hiện có của lô `entry` để tránh ghi trùng | Export reader biến thể theo danh sách `entryId` từ `ContentService` |
+| `apps/api/src/content/sources/sources.service.ts:203-208,224-229` (raw SQL) | `import_batches`, `import_row_keys` (`content-pipeline`) | Kiểm tra `NOT EXISTS` trước khi xóa `data_sources` (hai cột UUID chéo module không có FK), sau khi đã khóa `FOR UPDATE` | Export hàm kiểm tra nguồn đang được pipeline sử dụng nhận `tx` từ `ContentPipelineService` (cần tránh cycle `content ↔ content-pipeline`) |
+| `apps/api/src/cli/accounts-deletions-args.ts:71,78` | `deletedAccount`, `user` (`identity`) | Lệnh CLI vận hành (`accounts:export-deletions`, `accounts:replay-deletions`) chạy trực tiếp khi phục hồi sau restore | Gọi qua `IdentityService` nếu muốn gom truy cập CLI vào facade của module |
+| `apps/api/src/learning/retention/pilot-metrics.service.ts:61` | `billing_orders` (`entitlements`) | Gom số liệu pilot theo tuần (số đơn tạo / đã trả, loại staff) cho màn hình dashboard admin | Export method đếm/đọc đơn theo khoảng thời gian trên service của module `entitlements` |
+| `apps/api/src/learning/retention/pilot-metrics.service.ts:65,68` | `practice_sessions` (`practice`) | Gom số phiên luyện và số phiên có câu AI (loại staff) cho số liệu pilot trên dashboard admin | Export method đếm phiên luyện theo khoảng thời gian trên service của module `practice` |
+
 ### 5.4 Queues and background work
 
 | BullMQ queue | Work | Declared in |
@@ -558,8 +574,8 @@ Each row is a settled decision; the link leads to the decision record with every
 
 | # | Risk / question | Affects | Source |
 |---|---|---|---|
-| R1 | **One VPS is a single point of failure**: the API, worker, Postgres and Redis share one machine. If it dies the whole app is down. Since 18/11/2026 WAL-G archives WAL to R2 every 60 seconds alongside daily `pg_dump` + base backup (`pg_dump` restore from R2 rehearsed 15/11 in ~9 s, `docs/audit/2026-11-15-restore-drill.md`; WAL-G PITR restore and `replay-deletions --journal` from R2 are **not yet rehearsed**) | Whole system | `compose.prod.yml`, Q5, `docs/deliveries/restore-safety.md` |
-| R2 | **Production checks after infrastructure changes**: Caddy TLS, `pg_dump` backup+restore from R2 (15/11), Resend SMTP, Google TTS → R2 (`audio.wordmet.com`, 9,481 files) and a real payOS purchase (14/11) are confirmed live. Still unverified on production: WAL-G PITR restore + R2 Deletion Journal replay, real Google OAuth flow confirmation, post-18/11 time-based `orderCode` / `orders:probe-payos`, and cron UTC timing / IPv6 rate-limit edge cases | Launch | [prod-deploy.md](deliveries/prod-deploy.md), [restore-safety.md](deliveries/restore-safety.md), [2026-11-20-agy-audit/REPORT.md](audit/2026-11-20-agy-audit/REPORT.md) |
+| R1 | **One VPS is a single point of failure**: the API, worker, Postgres and Redis share one machine. If it dies the whole app is down. Since 18/11/2026 WAL-G archives WAL to R2 every 60 seconds alongside daily `pg_dump` + base backup (`pg_dump` restore from R2 rehearsed 15/11 in ~9 s; local WAL-G PITR spike rehearsed 21/11 in [2026-11-21-pitr-drill/README.md](audit/2026-11-21-pitr-drill/README.md); production VPS PITR and `replay-deletions --journal` from R2 remain to be rehearsed) | Whole system | `deploy/compose.prod.yml`, Q5, `docs/deliveries/restore-safety.md` |
+| R2 | **Production checks after infrastructure changes**: Caddy TLS, `pg_dump` backup+restore from R2 (15/11), Resend SMTP, Google TTS → R2 (`audio.wordmet.com`, 9,481 files) and a real payOS purchase (14/11) are confirmed live. Still unverified on production: WAL-G PITR restore + R2 Deletion Journal replay, real Google OAuth flow confirmation, post-18/11 time-based `orderCode` / `orders:probe-payos`, and cron UTC timing / IPv6 rate-limit edge cases | Launch | [prod-deploy.md](deliveries/prod-deploy.md), [restore-safety.md](deliveries/restore-safety.md) |
 | R3 | **15 Minor points from the deploy review left for after launch**; worth doing early: keep keys off the command line (`ps`), `umask 077` for dumps, `curl --max-time`, `flock` | Operations | [prod-deploy.md](deliveries/prod-deploy.md); [current workflow](../.github/workflows/deploy-web.yml) |
 | R4 | **Module boundaries are not checked by a tool**: a violation is only caught in review | Maintainability | Bước 1 D3 |
 | R5 | **Automatic Google linking by email** when the email is not managed by Google: deferred, to review before launch | Account security | Bước 8 D26 |
