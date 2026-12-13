@@ -5,10 +5,40 @@ learn new words with flashcards, review them with short quizzes on an automatic 
 pronunciations, and practise with non-AI questions and AI-written questions (graded by rules, never by the AI). The content team (`admin`, `editor`) writes, reviews and publishes words and grants plans in
 the admin app.
 
-> **Status:** the production deploy path is built (API and worker on a VPS, web and admin on Cloudflare Workers); the web build from
-> `main` includes the learner app (`/vi/app`, `/en/app`). What is left before launch: [deploy-checklist.md](docs/deliveries/deploy-checklist.md).
+**Live at [wordmet.com](https://wordmet.com)** (Vietnamese UI; English at [wordmet.com/en](https://wordmet.com/en)).
+
+> **Status:** in production since November 2026 (API and worker on a VPS, web and admin on Cloudflare Workers); the web build from
+> `main` includes the learner app (`/vi/app`, `/en/app`). What is left before the public pilot: [deploy-checklist.md](docs/deliveries/deploy-checklist.md).
 > Sign-in is email and password or Google; payments go through payOS (VietQR), with a fake payOS for local work and tests.
 > Per-step status: [CLAUDE.md](CLAUDE.md) and [docs/deliveries/](docs/deliveries/).
+
+## Screenshots
+
+![Wordmet landing page](docs/readme/landing-light-desktop.webp)
+
+| Today (desktop) | Review card, dark mode |
+|---|---|
+| ![The Today page: the next group to review and the learner's groups](docs/readme/today-light-desktop.webp) | ![A flipped review card in dark mode with UK and US pronunciation, meaning and an example](docs/readme/review-back-dark-desktop.webp) |
+
+| Review on a phone | Today on a phone, dark | Card back | Fill-in-the-blank practice |
+|---|---|---|---|
+| <img src="docs/readme/review-mobile.gif" width="200" alt="Flipping and rating review cards on a phone"> | <img src="docs/readme/today-dark-mobile.webp" width="200" alt="The Today page on a phone in dark mode"> | <img src="docs/readme/review-back-light-mobile.webp" width="200" alt="The back of a review card on a phone"> | <img src="docs/readme/practice-light-mobile.webp" width="200" alt="A fill-in-the-blank practice question on a phone"> |
+
+The app screens were taken from a local build with the API mocked by the e2e fixtures (`apps/web/e2e/support/mock-api.ts`), so the words
+and numbers in them are sample data.
+
+## Frontend quality
+
+| Check | Result | How |
+|---|---|---|
+| Lighthouse on production, mobile | Performance 98, Accessibility 100, Best Practices 100, SEO 100; LCP 1.1 s, TBT 10 ms, CLS 0 | [PageSpeed Insights report](https://pagespeed.web.dev/analysis/https-wordmet-com-vi/fqomqdhncvq59tc4lcv1kv?form_factor=mobile), `https://wordmet.com/vi`, 4 Dec 2026, Lighthouse 13.6.0 |
+| Lighthouse on production, desktop | Performance 100, Accessibility 100, Best Practices 100, SEO 100; LCP 0.3 s, CLS 0 | [Same report, desktop](https://pagespeed.web.dev/analysis/https-wordmet-com-vi/fqomqdhncvq59tc4lcv1kv?form_factor=desktop) |
+| Accessibility | No serious or critical axe violations on the public pages (light and dark) and on the screens of each learner journey | `@axe-core/playwright` in the Playwright e2e suite, run on every pull request ([e2e/support/axe.ts](apps/web/e2e/support/axe.ts)) |
+| Responsive layout | No horizontal scroll on the learner pages at six sizes, from a 667 × 375 phone on its side to a 1280 × 800 laptop; the top bar's tabs, Thêm từ and search fit from 768 to 1280 px | [e2e/app/viewports.spec.ts](apps/web/e2e/app/viewports.spec.ts); every other e2e test also runs at 390 × 844 |
+| JavaScript size | First-load JS of every learner route compared with a baseline; CI fails above the limit | [scripts/compare-bundle-stats.mjs](apps/web/scripts/compare-bundle-stats.mjs), [bundle-baseline.json](apps/web/bundle-baseline.json) |
+
+Run Lighthouse yourself with `pnpm --filter web lighthouse https://wordmet.com` (pages `/vi` and `/vi/privacy`, mobile and desktop).
+Lab scores move a few points between runs. There is no field (CrUX) data yet: the site does not have enough visitors.
 
 ## What's inside
 
