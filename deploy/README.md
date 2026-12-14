@@ -1,4 +1,4 @@
-# Production operations (API and worker on the VPS)
+# Production operations (API and worker on the server)
 
 The runbook (when to do what, quality gates, who does it) is `docs/deliveries/deploy-production-runbook.md`. This page is how.
 
@@ -12,6 +12,30 @@ The runbook (when to do what, quality gates, who does it) is `docs/deliveries/de
   backups/    the 3 newest database dumps (14 more on R2)
   logs/       cron output
 ```
+
+## Current server
+
+Since 14/12/2026 production runs on AWS EC2 (moved from the earlier VPS by a dump restore; about 7 minutes of downtime):
+
+- Instance `c7i-flex.large` (2 vCPU, 4 GiB), Ubuntu 24.04, region Singapore, 30 GiB gp3, an Elastic IP (the `api` and `admin-api` A records
+  and repository variable `VPS_HOST` point at it). A 2 GiB swap file (`/swapfile`, in `/etc/fstab`), since the instance comes with none.
+- Login: user `ubuntu` with the key pair made at launch, then `sudo -i`. `/root/.ssh/authorized_keys` holds only the GitHub deploy key line
+  (it replaced EC2's default "please log in as ubuntu" line), so continuous deployment still SSHes to `root@VPS_HOST` unchanged.
+- Two firewalls: the EC2 security group (inbound TCP 22, 80, 443 and UDP 443) and `ufw` (step 3 below). A security group rule made with
+  "My IP" may record an IPv6 address; SSH over IPv4 then times out.
+- `walg.env` points at the same WAL-G bucket as before with `-ec2` added to the prefix in `WALG_S3_PREFIX`: a new cluster writing into the
+  old prefix would reuse WAL file names and overwrite the old archive. Point-in-time restore on this server starts from its first base
+  backup (`base_00000001000000000000000A`, 14/12/2026); the old prefix keeps the earlier archive.
+- Outbound SMTP to `smtp.resend.com` on 465 and 587 both connect (checked 14/12/2026).
+- The AWS account is on the Free plan: when its credits run out (about early February 2027 at the on-demand price) the account is closed
+  and the data is reachable only after upgrading to Paid. Upgrade or move before then.
+
+Moving to another server, in the order used on 14/12/2026: prepare the new server (below), copy `.env`, `ops.env` and `walg.env` from the
+old one (a `tar` piped over SSH, never through a local file), change `WALG_S3_PREFIX`, build the images ahead, set `DEPLOY_PAUSED=true`;
+then on the old server stop api and worker, `BACKUP_SKIP_BASE=1 deploy/scripts/backup.sh`, save and clear the crontab, `compose.sh stop`;
+copy the dump and compare `sha256sum`; restore it on the new server ("Restore from a dump into an empty database"); move the DNS records;
+`deploy.sh <sha>`; run `backup.sh` once for the first base backup, install the cron lines; update `VPS_HOST` and `VPS_KNOWN_HOSTS`, set
+`DEPLOY_PAUSED=false` and run the Deploy workflow by hand once.
 
 ## Prepare the server (once)
 

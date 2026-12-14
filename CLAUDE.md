@@ -6,10 +6,11 @@ Always also check the global CLAUDE.md at `~/.claude/CLAUDE.md` — it defines b
 
 ## Overview & Current State
 
-Wordmet is an English vocabulary learning app (CEFR A1–C2 and topic-based) for web (`apps/web`, Next.js on Cloudflare Workers), admin (`apps/admin`, Vite/React on Cloudflare Workers), and API/worker (`apps/api`, NestJS + Prisma + PostgreSQL 17 + BullMQ/Redis 7.4 on one VPS behind Caddy). A Flutter mobile app will share the same `/v1` API later.
+Wordmet is an English vocabulary learning app (CEFR A1–C2 and topic-based) for web (`apps/web`, Next.js on Cloudflare Workers), admin (`apps/admin`, Vite/React on Cloudflare Workers), and API/worker (`apps/api`, NestJS + Prisma + PostgreSQL 17 + BullMQ/Redis 7.4 on one server behind Caddy; AWS EC2 since 14/12/2026). A Flutter mobile app will share the same `/v1` API later.
 
 **Current phase (24/11/2026): production is live on `main` (`d39b5a17`), preparing for public pilot launch.**
-- **Live services:** API & worker on VPS (`/srv/wordmet`, Caddy `2.11.9`, Postgres 17 with `wordmet_app`/`wordmet_migrator` roles and 60s WAL-G archiving to R2, Redis 7.4), Cloudflare Workers (`wordmet.com` + `admin.wordmet.com`), R2 TTS (`audio.wordmet.com`, 9,481 ready), Resend SMTP, UptimeRobot on `/v1/health/ready`, legal v1 published, 9,806 published senses, payOS VietQR live.
+- **Server (14/12/2026):** API & worker moved from the old VPS to AWS EC2 `c7i-flex.large` (2 vCPU, 4 GiB, Singapore, Elastic IP); how it was set up and moved: section "Current server" of `deploy/README.md`. The AWS account is on the **Free plan**: its credits run out around early February 2027, and the Free plan then closes the account (resources and data held 90 days, reachable only after upgrading to Paid). Decide before then: upgrade to Paid or move. The old VPS is stopped, not deleted, as a fallback.
+- **Live services:** API & worker on the server (`/srv/wordmet`, Caddy `2.11.9`, Postgres 17 with `wordmet_app`/`wordmet_migrator` roles and 60s WAL-G archiving to R2, Redis 7.4), Cloudflare Workers (`wordmet.com` + `admin.wordmet.com`), R2 TTS (`audio.wordmet.com`, 9,481 ready), Resend SMTP, UptimeRobot on `/v1/health/ready`, legal v1 published, 9,806 published senses, payOS VietQR live.
 - **Seeded AI operations:** every seeded AI operation has **no model** (`model_ref NULL`) until an admin picks one per operation before learners get AI questions or lookups.
 - **Branch protection:** `main` is protected by ruleset `validate-before-merge-main` (4 required checks `api`/`web`/`admin`/`admin-e2e-real`, strict, no bypass) and `dev` is covered by the same ruleset through `~DEFAULT_BRANCH`.
 - **Google sign-in:** real Google sign-in rounds 1–2 are still pending (Bước 8 design §19 `ASSUMPTION`s).
