@@ -1,13 +1,17 @@
-# Runbook phục hồi khi mất VPS hoàn toàn
+# Runbook phục hồi khi mất máy chủ production hoàn toàn
 
-Tài liệu này dùng khi VPS production hiện tại không còn truy cập được hoặc hỏng ổ cứng hoàn toàn, cần dựng lại toàn bộ backend Wordmet (Caddy, API, worker, Postgres, Redis) trên một VPS mới từ bản sao lưu trên Cloudflare R2 và mật khẩu/secret đã lưu ngoài máy (password manager).
+Tài liệu này dùng khi máy chủ production không còn truy cập được hoặc hỏng ổ cứng hoàn toàn, cần dựng lại toàn bộ backend Wordmet (Caddy, API, worker, Postgres, Redis) trên một máy mới từ bản sao lưu trên Cloudflare R2 và mật khẩu/secret đã lưu ngoài máy (password manager).
+
+> **Máy production hiện tại (từ 14/12/2026):** AWS EC2 `c7i-flex.large`, Ubuntu 24.04, Singapore. Chi tiết: mục "Current server" trong [deploy/README.md](../../deploy/README.md). Trong tài liệu này "VPS mới" là máy thay thế, ở AWS hoặc nhà cung cấp khác đều được.
+>
+> **Trường hợp tài khoản AWS bị đóng** (Free plan hết credit, dự kiến đầu tháng 2/2027): máy và Elastic IP mất cùng lúc. Bản sao lưu nằm ở Cloudflare R2 nên không bị ảnh hưởng: dựng máy ở nhà cung cấp khác theo đúng các bước dưới. Nâng tài khoản lên Paid cũng có thể lấy lại dữ liệu trong 90 ngày.
 
 > **Thứ tự ưu tiên phục hồi (B12):**
-> 1. **Luôn ưu tiên PITR (WAL-G)** từ `s3://wordmet-wal/spike` để chỉ mất tối đa ~60 giây dữ liệu gần nhất.
-> 2. **Chỉ dùng `pg_dump` (trong `daily/` hoặc `deploy/`) khi PITR không thể dùng được** (hỏng WAL bucket hoặc không có base backup phù hợp). Nếu phải phục hồi từ dump, bắt buộc chạy `orders:probe-payos` cho khoảng `[thời điểm dump, thời điểm sự cố]` và cấp gói Pro thủ công (`entitlement_grants`) như đã diễn tập ngày 21/11/2026 (`docs/audit/2026-11-21-pitr-drill/README.md`).
+> 1. **Luôn ưu tiên PITR (WAL-G)** từ `s3://wordmet-wal/spike-ec2` để chỉ mất tối đa ~60 giây dữ liệu gần nhất. Prefix `s3://wordmet-wal/spike` là archive của VPS cũ, dừng ở 14/12/2026: không dùng để phục hồi dữ liệu mới, không xóa.
+> 2. **Chỉ dùng `pg_dump` (trong `daily/` hoặc `deploy/`) khi PITR không thể dùng được** (hỏng WAL bucket hoặc không có base backup phù hợp). Nếu phải phục hồi từ dump, bắt buộc chạy `orders:probe-payos` cho khoảng `[thời điểm dump, thời điểm sự cố]` và cấp gói Pro thủ công (`entitlement_grants`) như đã diễn tập ngày 21/11/2026 (`docs/audit/2026-11-21-pitr-drill/README.md`). Phục hồi từ dump tạo ra một cluster Postgres mới, nên **phải đổi `WALG_S3_PREFIX` sang một prefix chưa dùng** trước khi bật Postgres, nếu không WAL mới sẽ ghi đè archive cũ. Phục hồi bằng PITR thì giữ nguyên prefix.
 
 > **Điều kiện tiên quyết (chủ dự án phải chuẩn bị trước sự cố — mục F6):**
-> Ba file `/srv/wordmet/.env`, `/srv/wordmet/walg.env`, `/srv/wordmet/ops.env` và toàn bộ thông tin đăng nhập Cloudflare, R2, GitHub, payOS, Resend, Google đã được sao lưu an toàn trong password manager ngoài VPS.
+> Ba file `/srv/wordmet/.env`, `/srv/wordmet/walg.env`, `/srv/wordmet/ops.env` và toàn bộ thông tin đăng nhập Cloudflare, R2, GitHub, payOS, Resend, Google đã được sao lưu an toàn trong password manager ngoài máy chủ. `walg.env` đã đổi prefix ngày 14/12/2026: bản trong password manager phải là bản có `-ec2`.
 
 ---
 
@@ -15,9 +19,20 @@ Tài liệu này dùng khi VPS production hiện tại không còn truy cập đ
 
 ### Bước 1. Tạo VPS mới (Ubuntu 24.04 LTS)
 
-- Cấu hình khuyến nghị: **4 vCPU, 8 GB RAM, ≥ 80 GB SSD**, hệ điều hành **Ubuntu 24.04 LTS**.
-- Tạo user quản trị không phải `root` (`deploy`, có quyền `sudo`) và gắn SSH public key. Giữ cấu hình SSH chỉ cho phép key (`/etc/ssh/sshd_config.d/00-hardening.conf`: `PasswordAuthentication no`, `PermitRootLogin prohibit-password`, theo [deploy/README.md](../../deploy/README.md)) vì GitHub Actions CD đăng nhập bằng `root` với forced-command key ở Bước 8.
-- **Kết quả kỳ vọng:** SSH vào được IP mới (`ssh deploy@<NEW_VPS_IP>`), lệnh `lsb_release -ds` in ra `Ubuntu 24.04...`.
+- Cấu hình: **tối thiểu 2 vCPU, 4 GB RAM, 30 GB SSD** (bằng máy EC2 hiện tại); nhà cung cấp cho phép thì chọn 4 vCPU, 8 GB RAM, 80 GB SSD. Hệ điều hành **Ubuntu 24.04 LTS**.
+- Máy 4 GB RAM không có swap sẵn thì tạo 2 GB:
+  ```bash
+  sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile
+  sudo mkswap /swapfile && sudo swapon /swapfile
+  echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+  ```
+- Nếu dựng lại trên **AWS EC2**:
+  - Đăng nhập bằng user `ubuntu` và key pair chọn lúc tạo máy; không cần tạo thêm user `deploy`.
+  - Security group mở inbound TCP 22, 80, 443 và UDP 443. Rule SSH chọn "My IP" có thể ghi địa chỉ IPv6, làm SSH qua IPv4 bị timeout.
+  - Còn dùng được tài khoản AWS cũ thì gắn lại Elastic IP cũ vào máy mới: không phải sửa DNS và `VPS_HOST` ở Bước 8, nhưng vẫn phải cập nhật `VPS_KNOWN_HOSTS`.
+- Nếu dựng ở **nhà cung cấp khác**: tạo user quản trị không phải `root` (`deploy`, có quyền `sudo`) và gắn SSH public key.
+- Giữ cấu hình SSH chỉ cho phép key (`/etc/ssh/sshd_config.d/00-hardening.conf`: `PasswordAuthentication no`, `PermitRootLogin prohibit-password`, theo [deploy/README.md](../../deploy/README.md)) vì GitHub Actions CD đăng nhập bằng `root` với forced-command key ở Bước 8.
+- **Kết quả kỳ vọng:** SSH vào được IP mới (`ssh ubuntu@<NEW_VPS_IP>` trên EC2, `ssh deploy@<NEW_VPS_IP>` ở nơi khác), lệnh `lsb_release -ds` in ra `Ubuntu 24.04...`.
 
 ### Bước 2. Cài Docker và bật tường lửa `ufw` (chỉ mở cổng 22, 80, 443)
 
@@ -29,13 +44,14 @@ sudo ufw default allow outgoing
 sudo ufw allow 22/tcp
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
+sudo ufw allow 443/udp
 sudo ufw --force enable
 sudo ufw status verbose
 ```
 
 Đăng xuất SSH rồi đăng nhập lại để nhóm `docker` có hiệu lực.
 
-- **Kết quả kỳ vọng:** `docker compose version` in `Docker Compose version v2...`; `sudo ufw status` hiển thị `Status: active` và chỉ mở `22/tcp`, `80/tcp`, `443/tcp`.
+- **Kết quả kỳ vọng:** `docker compose version` in ra phiên bản (v2 trở lên); `sudo ufw status` hiển thị `Status: active` và chỉ mở `22/tcp`, `80/tcp`, `443/tcp`, `443/udp`.
 
 ### Bước 3. Tạo thư mục vận hành và clone repo vào `/srv/wordmet/app`
 
@@ -58,7 +74,7 @@ chmod 600 /srv/wordmet/.env /srv/wordmet/walg.env /srv/wordmet/ops.env
 ls -la /srv/wordmet/*.env /srv/wordmet/.env
 ```
 
-- **Kết quả kỳ vọng:** Quyền của cả 3 file đều là `-rw-------` (`600`), thuộc sở hữu user triển khai; `walg.env` trỏ đúng `WALG_S3_PREFIX=s3://wordmet-wal/spike`.
+- **Kết quả kỳ vọng:** Quyền của cả 3 file đều là `-rw-------` (`600`), thuộc sở hữu user triển khai; `walg.env` trỏ đúng `WALG_S3_PREFIX=s3://wordmet-wal/spike-ec2` (hoặc prefix mới, nếu phục hồi từ dump).
 
 ### Bước 5. Phục hồi Postgres bằng WAL-G PITR tới thời điểm mới nhất
 
@@ -141,7 +157,7 @@ Trên Cloudflare Dashboard (DNS cho `wordmet.com`):
 - Cập nhật bản ghi `A` của `api.wordmet.com` và `admin-api.wordmet.com` sang `<NEW_VPS_IP>` (giữ nguyên **grey cloud / DNS only**).
 
 Cấp quyền SSH cho GitHub Actions CD trên VPS mới (theo [deploy/README.md](../../deploy/README.md), mục *Continuous deployment*):
-- Workflow `.github/workflows/deploy-web.yml` đăng nhập SSH bằng user **`root`** (`root@$VPS_HOST`), **không phải** user quản trị `deploy` tạo ở Bước 1.
+- Workflow `.github/workflows/deploy-web.yml` đăng nhập SSH bằng user **`root`** (`root@$VPS_HOST`), **không phải** user quản trị (`ubuntu` hoặc `deploy`) ở Bước 1.
 - Cài script wrapper `ci-deploy.sh` ngoài bản clone và khai báo `safe.directory` cho `root`:
   ```bash
   sudo install -d -m 755 /srv/wordmet/bin
@@ -152,6 +168,7 @@ Cấp quyền SSH cho GitHub Actions CD trên VPS mới (theo [deploy/README.md]
   ```text
   restrict,command="/srv/wordmet/bin/ci-deploy.sh" ssh-ed25519 <PUBLIC_KEY> github-actions-deploy@wordmet
   ```
+  Trên EC2, file này có sẵn một dòng chỉ in "Please login as the user ubuntu": thay dòng đó bằng dòng deploy key.
 
 Cập nhật **repository variables** trên GitHub (**Settings → Secrets and variables → Actions → Variables**, dùng qua `vars.VPS_HOST` và `vars.VPS_KNOWN_HOSTS` trong `.github/workflows/deploy-web.yml` — **không phải** Secrets):
 - Cập nhật `VPS_HOST` (nếu dùng IP) sang `<NEW_VPS_IP>`.

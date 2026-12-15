@@ -275,7 +275,8 @@ age with `.ready 0` is a quiet database (a WAL file is shipped only after writes
 
 Rehearsed with an S3-compatible fake (SeaweedFS) using these scripts; the same flow was measured on real R2 on 21/11/2026 on a local Docker machine (RTO 41.97 s, including `wal-g backup-fetch`, PITR promote, and two idempotent `accounts:replay-deletions --journal` runs — see `docs/audit/2026-11-21-pitr-drill/README.md`).
 
-> **Production prefix warning:** `s3://wordmet-wal/spike` is the production archive despite its name; never delete or rename it.
+> **Production prefix warning:** since 14/12/2026 the production archive is `s3://wordmet-wal/spike-ec2`; `s3://wordmet-wal/spike` holds the earlier server's
+> archive. Never delete or rename either, despite the names.
 
 ### Set up the deletion journal
 

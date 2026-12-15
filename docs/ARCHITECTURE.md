@@ -1,6 +1,6 @@
 # Wordmet architecture
 
-The architecture was first documented against commit `419fd0a0` on 14 November 2026. The deployment section was updated against `origin/dev` at `1bd8507f` on 16 November 2026, and synced on 20 November 2026 against `origin/main` (`0970665a` / `dev` `13ce8e9a`: restore-safety M1–M3, split DB roles, WAL-G 60s archiving, `main` ruleset). Each section cites its repository sources. Section 11 records the remaining verification gaps.
+The architecture was first documented against commit `419fd0a0` on 14 November 2026. The deployment section was updated against `origin/dev` at `1bd8507f` on 16 November 2026, and synced on 20 November 2026 against `origin/main` (`0970665a` / `dev` `13ce8e9a`: restore-safety M1–M3, split DB roles, WAL-G 60s archiving, `main` ruleset). The server facts were updated on 15 December 2026 after the move to AWS EC2. Each section cites its repository sources. Section 11 records the remaining verification gaps.
 
 The outline uses arc42 with C4-style context and container views, sequence diagrams for runtime flows, and a deployment diagram. Section 9 links to the decision records.
 
@@ -38,7 +38,7 @@ Stakeholders:
 |---|---|---|
 | Learners (13 and older) | `apps/web`: landing at `wordmet.com` and the app at `/vi/app`, `/en/app` | [PRODUCT.md](../PRODUCT.md), `apps/api/src/identity/auth/auth.service.ts` (`MIN_AGE`) |
 | `admin`, `editor` | `apps/admin` at `admin.wordmet.com` | [apps/admin/wrangler.jsonc](../apps/admin/wrangler.jsonc), `apps/api/src/identity/identity.types.ts` |
-| The owner (operations) | The VPS, cron, alert emails, the daily report | [deploy/README.md](../deploy/README.md) |
+| The owner (operations) | The server (AWS EC2), cron, alert emails, the daily report | [deploy/README.md](../deploy/README.md) |
 
 What the system must keep true (shared business rules, [system-spec.md](specs/system-spec.md) SR1–SR15):
 
@@ -61,8 +61,8 @@ outside V1, but both were built later (payOS in launch prep B, reminders in Bư�
 | Credit CEFR-J and Octanove (CC BY-SA 4.0) | Data licences | same |
 | Privacy policy and in-app account deletion | Apple, Google Play | same |
 | Vietnam's Personal Data Protection Law 91/2025/QH15 | Law | same |
-| One VPS with 4 CPUs and 8 GB; DNS points straight at the VPS (Cloudflare "grey cloud") | The owner (Q5, Q6, 13/11/2026) | [plans/2026-11-13-prod-deploy.md](superpowers/plans/2026-11-13-prod-deploy.md) line 18 |
-| Build images on the VPS; GitHub Actions invokes the deploy script over SSH | Production deploy and subsequent automation | [Deployment](#7-deployment-and-operations) |
+| One server; DNS points straight at it (Cloudflare "grey cloud"). Since 14/12/2026 it is an AWS EC2 `c7i-flex.large` (2 vCPU, 4 GiB) in Singapore; before that a VPS with 4 CPUs and 8 GB | The owner (Q5, Q6, 13/11/2026; EC2 14/12/2026) | [plans/2026-11-13-prod-deploy.md](superpowers/plans/2026-11-13-prod-deploy.md) line 18; [deploy/README.md](../deploy/README.md) "Current server" |
+| Build images on the server; GitHub Actions invokes the deploy script over SSH | Production deploy and subsequent automation | [Deployment](#7-deployment-and-operations) |
 | Module boundaries are a convention, not checked by a tool | The owner (Bước 1 D3) | [Bước 1 decisions](superpowers/decisions/2026-10-07-buoc-1-identity-core-decisions.md) |
 
 ## 3. Context: users and external services
@@ -118,8 +118,8 @@ is not `real` (`apps/api/src/common/config/app-config.ts` lines 346–399).
   the BullMQ queues (`apps/api/src/worker.ts`, `deploy/compose.prod.yml`).
 - **What a user waits for runs in the request; only real background work is queued.** AI questions, grading and webhooks run directly;
   CSV import, bulk publish, pronunciation files, reminders and AI evals go through Redis (Bước 2 decision D6; [README.md](../README.md)).
-- **Frontends at the edge, backend on one VPS.** Web and admin run on Cloudflare Workers; the API, worker, Postgres, Redis and Caddy run with
-  Docker Compose on one VPS.
+- **Frontends at the edge, backend on one server.** Web and admin run on Cloudflare Workers; the API, worker, Postgres, Redis and Caddy run with
+  Docker Compose on one AWS EC2 instance.
 - **Every outside provider sits behind a port with a fake.** AI (`AiAdapter`), payments (`BillingAdapter`), mail (`Mailer`), TTS, file
   storage, Google, Turnstile. Tests and smokes never call a real service.
 
@@ -138,7 +138,7 @@ flowchart TB
     r2audio[("R2 wordmet-audio<br/>audio.wordmet.com")]
   end
 
-  subgraph vps [VPS: Docker Compose, project wordmet]
+  subgraph vps [AWS EC2: Docker Compose, project wordmet]
     caddy["Caddy 2.11.9<br/>TLS, reverse proxy<br/>api. and admin-api."]
     api["api<br/>NestJS, node dist/main.js<br/>:3000"]
     worker["worker<br/>same image, node dist/worker.js<br/>BullMQ + hourly maintenance"]
@@ -164,12 +164,12 @@ flowchart TB
 |---|---|---|---|---|
 | `apps/web` | Next.js 16.4.3, React 19.3, next-intl 4.14.9, `@opennextjs/cloudflare` 1.20.13 | Worker `wordmet-web`, routes `wordmet.com`, `www.wordmet.com` | The browser calls `https://api.wordmet.com` directly (`credentials: 'include'`); Next does not proxy the API | `apps/web/package.json`, `apps/web/wrangler.jsonc`, `apps/web/src/app-shell/api/client.ts`, `apps/web/src/app-shell/config.ts` |
 | `apps/admin` | Vite 8.3, React 19.3, react-router 8.4 | Worker `wordmet-admin`, static files only (`not_found_handling: single-page-application`) | The browser calls `https://admin-api.wordmet.com` | `apps/admin/package.json`, `apps/admin/wrangler.jsonc`, `apps/admin/src/resolve-api-base-url.ts` |
-| `caddy` | Caddy 2.11.9 | VPS, ports 80/443 (the only ports open to the internet) | `reverse_proxy api:3000`; JSON access log kept 7 days | [deploy/Caddyfile](../deploy/Caddyfile), [compose.prod.yml](../deploy/compose.prod.yml) |
-| `api` | NestJS, Prisma, `MAINTENANCE_ENABLED=false` | VPS | Postgres, Redis (enqueue, readiness), external services | `apps/api/src/main.ts`, `compose.prod.yml` |
-| `worker` | Same image `wordmet-api:<sha>`, `MAINTENANCE_ENABLED=true` | VPS | Redis (consume), Postgres, Google TTS, R2, SMTP | `apps/api/src/worker.ts`, `compose.prod.yml` |
+| `caddy` | Caddy 2.11.9 | Server, ports 80/443 (the only ports open to the internet) | `reverse_proxy api:3000`; JSON access log kept 7 days | [deploy/Caddyfile](../deploy/Caddyfile), [compose.prod.yml](../deploy/compose.prod.yml) |
+| `api` | NestJS, Prisma, `MAINTENANCE_ENABLED=false` | Server | Postgres, Redis (enqueue, readiness), external services | `apps/api/src/main.ts`, `compose.prod.yml` |
+| `worker` | Same image `wordmet-api:<sha>`, `MAINTENANCE_ENABLED=true` | Server | Redis (consume), Postgres, Google TTS, R2, SMTP | `apps/api/src/worker.ts`, `compose.prod.yml` |
 | `migrate` | Image `wordmet-api-migrate:<sha>`, `prisma migrate deploy` | Runs once per deploy | Postgres | `compose.prod.yml` (profile `migrate`) |
-| `postgres` | Postgres 17, `statement_timeout=300s` | VPS, volume `postgres_data` | — | `compose.prod.yml` |
-| `redis` | Redis 7.4, `noeviction`, `appendonly yes` | VPS, volume `redis_data` | — | `compose.prod.yml` |
+| `postgres` | Postgres 17, `statement_timeout=300s` | Server, volume `postgres_data` | — | `compose.prod.yml` |
+| `redis` | Redis 7.4, `noeviction`, `appendonly yes` | Server, volume `redis_data` | — | `compose.prod.yml` |
 | `packages/design-tokens` | CSS (`theme.css`, `web.css`, `web-dark.css`) | Bundled into web and admin at build time | — | `packages/design-tokens/package.json` |
 
 The two host names `api.` and `admin-api.` reach the same API. They are separate so the host-only `refresh_token` cookie (no `domain` set)
@@ -463,8 +463,8 @@ flowchart LR
   app -->|"API ready"| frontend[Cloudflare deployments at the same SHA]
   frontend --> cfweb[Worker wordmet-web]
   frontend --> cfadmin[Worker wordmet-admin]
-  subgraph vps [VPS Ubuntu 24.04, /srv/wordmet]
-    app["app/: clone of the repo"] -->|docker build on the VPS| img["wordmet-api:SHA"]
+  subgraph vps [AWS EC2 Ubuntu 24.04, /srv/wordmet]
+    app["app/: clone of the repo"] -->|docker build on the server| img["wordmet-api:SHA"]
     img --> stack[compose: caddy, api, worker, postgres, redis]
     cron[cron] -->|backup.sh 03:00| r2b[(R2 wordmet-backups)]
   end
@@ -472,7 +472,7 @@ flowchart LR
 
 | Part | How it reaches production | Rollback | Source |
 |---|---|---|---|
-| API + worker | Deploy workflow calls `ci-deploy.sh` over SSH, which runs `deploy.sh <sha>` on the VPS | `rollback.sh <sha>`: starts an image already on the machine (the 3 newest), never builds, never migrates | [deploy/README.md](../deploy/README.md), `deploy/scripts/deploy.sh` |
+| API + worker | Deploy workflow calls `ci-deploy.sh` over SSH, which runs `deploy.sh <sha>` on the server | `rollback.sh <sha>`: starts an image already on the machine (the 3 newest), never builds, never migrates | [deploy/README.md](../deploy/README.md), `deploy/scripts/deploy.sh` |
 | Web | Deploy workflow builds the same SHA after the API passes readiness | `wrangler rollback --name wordmet-web` | [.github/workflows/deploy-web.yml](../.github/workflows/deploy-web.yml) |
 | Admin | Deploy workflow builds and deploys the same SHA after the API passes readiness | `wrangler rollback --name wordmet-admin` | [deploy/README.md](../deploy/README.md) "Admin web" |
 
@@ -548,7 +548,7 @@ Each row is a settled decision; the link leads to the decision record with every
 | Bot protection | Turnstile on sign-up, sign-in and OTP (web and admin) | Rate limits only | [Launch prep A DA9, DA12](superpowers/decisions/2026-11-04-chuan-bi-launch-a-decisions.md) |
 | Payments | payOS (VietQR), paid per period of 1/3/12 months, webhook + a fallback button | Auto-renewal (Bước 5 D35) | [Launch prep B DB1–DB4, DB28–DB34](superpowers/decisions/2026-11-04-chuan-bi-launch-b-decisions.md) |
 | Pronunciation | Google Cloud TTS WaveNet, made at publish time, files on R2 | Browser voice only | [Round C DC19–DC24](superpowers/decisions/2026-11-06-dot-cai-thien-c-decisions.md) |
-| Production infrastructure | 1 VPS with 4 CPUs, 8 GB; DNS straight to the VPS; TypedSQL dropped, multi-stage image; deploy through GitHub Actions and a VPS script; `DEPLOY_PAUSED` switch; TTS and Google on at launch, AdSense off | PaaS | [plans/2026-11-13-prod-deploy.md](superpowers/plans/2026-11-13-prod-deploy.md) lines 18–19 (Q4–Q14); [prod-deploy.md](deliveries/prod-deploy.md); [current workflow](../.github/workflows/deploy-web.yml) |
+| Production infrastructure | 1 VPS with 4 CPUs, 8 GB (replaced by one AWS EC2 `c7i-flex.large` on 14/12/2026); DNS straight to the server; TypedSQL dropped, multi-stage image; deploy through GitHub Actions and a VPS script; `DEPLOY_PAUSED` switch; TTS and Google on at launch, AdSense off | PaaS | [plans/2026-11-13-prod-deploy.md](superpowers/plans/2026-11-13-prod-deploy.md) lines 18–19 (Q4–Q14); [prod-deploy.md](deliveries/prod-deploy.md); [current workflow](../.github/workflows/deploy-web.yml) |
 
 **Decisions since replaced, or out of line with the code** (the decision records have no Status field):
 - Landing DP3 chose Cloudflare **Workers Builds**; the code deploys with **GitHub Actions + `wrangler deploy`** since 09/10/2026 (commit
@@ -567,15 +567,15 @@ Each row is a settled decision; the link leads to the decision record with every
   `docs/deliveries/*-smoke-output.txt`.
 - There is **no** HTTP e2e for the API (Bước 4 D38) and no test runs on merge into `main`: a green CI on the PR is the only gate
   ([CLAUDE.md](../CLAUDE.md) "Branching model").
-- The deploy path was rehearsed locally (deploy, second deploy, rollback, broken deploy, alerts); what can only be checked on the VPS is in
+- The deploy path was rehearsed locally (deploy, second deploy, rollback, broken deploy, alerts); what can only be checked on the server is in
   section 11. Source: [prod-deploy.md](deliveries/prod-deploy.md).
 
 ## 11. Risks, technical debt, open questions
 
 | # | Risk / question | Affects | Source |
 |---|---|---|---|
-| R1 | **One VPS is a single point of failure**: the API, worker, Postgres and Redis share one machine. If it dies the whole app is down. Since 18/11/2026 WAL-G archives WAL to R2 every 60 seconds alongside daily `pg_dump` + base backup (`pg_dump` restore from R2 rehearsed 15/11 in ~9 s; local WAL-G PITR spike rehearsed 21/11 in [2026-11-21-pitr-drill/README.md](audit/2026-11-21-pitr-drill/README.md); production VPS PITR and `replay-deletions --journal` from R2 remain to be rehearsed) | Whole system | `deploy/compose.prod.yml`, Q5, `docs/deliveries/restore-safety.md` |
-| R2 | **Production checks after infrastructure changes**: Caddy TLS, `pg_dump` backup+restore from R2 (15/11), Resend SMTP, Google TTS → R2 (`audio.wordmet.com`, 9,481 files) and a real payOS purchase (14/11) are confirmed live. Still unverified on production: WAL-G PITR restore + R2 Deletion Journal replay, real Google OAuth flow confirmation, post-18/11 time-based `orderCode` / `orders:probe-payos`, and cron UTC timing / IPv6 rate-limit edge cases | Launch | [prod-deploy.md](deliveries/prod-deploy.md), [restore-safety.md](deliveries/restore-safety.md) |
+| R1 | **One server is a single point of failure**: the API, worker, Postgres and Redis share one machine. If it dies the whole app is down. Since 18/11/2026 WAL-G archives WAL to R2 every 60 seconds alongside daily `pg_dump` + base backup (`pg_dump` restore from R2 rehearsed 15/11 in ~9 s; local WAL-G PITR spike rehearsed 21/11 in [2026-11-21-pitr-drill/README.md](audit/2026-11-21-pitr-drill/README.md); production PITR and `replay-deletions --journal` from R2 remain to be rehearsed). Steps to rebuild: [runbook-vps-loss.md](deliveries/runbook-vps-loss.md). The EC2 server archives to its own prefix (`…-ec2`), first base backup 14/12/2026 | Whole system | `deploy/compose.prod.yml`, Q5, `docs/deliveries/restore-safety.md` |
+| R2 | **Production checks after infrastructure changes**: Caddy TLS, `pg_dump` backup+restore from R2 (15/11), Resend SMTP, Google TTS → R2 (`audio.wordmet.com`, 9,481 files) and a real payOS purchase (14/11) are confirmed live on the earlier VPS. On the EC2 server, checked 14/12/2026: TLS and `/v1/health/ready`, a full `backup.sh` run to R2, WAL archiving, the SMTP ports, and a deploy from GitHub Actions. Still unverified on production: WAL-G PITR restore + R2 Deletion Journal replay, real Google OAuth flow confirmation, post-18/11 time-based `orderCode` / `orders:probe-payos`, and cron UTC timing / IPv6 rate-limit edge cases | Launch | [prod-deploy.md](deliveries/prod-deploy.md), [restore-safety.md](deliveries/restore-safety.md) |
 | R3 | **15 Minor points from the deploy review left for after launch**; worth doing early: keep keys off the command line (`ps`), `umask 077` for dumps, `curl --max-time`, `flock` | Operations | [prod-deploy.md](deliveries/prod-deploy.md); [current workflow](../.github/workflows/deploy-web.yml) |
 | R4 | **Module boundaries are not checked by a tool**: a violation is only caught in review | Maintainability | Bước 1 D3 |
 | R5 | **Automatic Google linking by email** when the email is not managed by Google: deferred, to review before launch | Account security | Bước 8 D26 |
@@ -583,6 +583,7 @@ Each row is a settled decision; the link leads to the decision record with every
 | R7 | **Rate limits are counted in Postgres**: one upsert per write request. This document does not establish the current capacity limit | Performance | `rate-limiter.service.ts`; deploy-checklist "Đo tải trước launch" |
 | R8 | **The web deploy depends on the API**: the landing build reads prices and FAQ from the API; with the API down the web cannot deploy | Releases | `next.config.ts`, `deploy-web.yml` |
 | R9 | **Branch protection (checked 20/11/2026):** `main` IS protected by active ruleset `validate-before-merge-main` (id `24639679`: PR required, 4 required checks `api`/`web`/`admin`/`admin-e2e-real`, strict up-to-date, no bypass). `dev` currently has **no** branch protection (`404 Branch not protected`) and `deploy-env` has no protection rules | Unchecked code could still be pushed or merged to `dev` (blocked only at the `dev` → `main` PR gate) | GitHub Rulesets API (`20/11/2026`) |
+| R10 | **The AWS account is on the Free plan**: when its credits run out (estimated early February 2027) the account closes and the server goes down with it. Upgrade to Paid or move before then; the R2 backups are outside AWS | Whole system | [deploy/README.md](../deploy/README.md) "Current server" |
 
 The full pre-launch list: [deliveries/deploy-checklist.md](deliveries/deploy-checklist.md).
 
@@ -600,5 +601,5 @@ The full pre-launch list: [deliveries/deploy-checklist.md](deliveries/deploy-che
 | Session chain | One signed-in session on one device; the refresh token rotates within the chain |
 | Prepaid period | A stretch of Pro created by one paid payOS order |
 | Container (C4) | Something that runs or stores data: web, admin, API, worker, Postgres, Redis. Not the same as a Docker container |
-| Grey cloud | A Cloudflare DNS record not proxied by Cloudflare: requests go straight to the VPS |
+| Grey cloud | A Cloudflare DNS record not proxied by Cloudflare: requests go straight to the server |
 | Bước | "Step": the build steps 0–8 the project was built in; each has a design doc, a decision record and an as-built record |
