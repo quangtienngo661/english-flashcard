@@ -1,0 +1,13 @@
+{
+  "maxLines": 500,
+  "exclude": [
+    "^docs/",
+    "^\\.claude/",
+    "(^|/)cloudflare-env\\.d\\.ts$"
+  ],
+  "counts": {
+    "comments": 509,
+    "suppressions": 3,
+    "longFiles": 46
+  }
+}

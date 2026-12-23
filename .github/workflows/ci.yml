@@ -64,6 +64,11 @@ jobs:
         working-directory: .
         run: node --test "scripts/*.test.mjs" && node scripts/check-docs.mjs
 
+      # Counts may fall, never rise: comments that tell history or debt, unexplained lint suppressions, files over 500 lines.
+      - name: Ratchet
+        working-directory: .
+        run: node scripts/ratchet.mjs --base "origin/${{ github.base_ref }}"
+
       - name: Lint
         run: pnpm lint
 
