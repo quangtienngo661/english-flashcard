@@ -1,0 +1,10 @@
+[
+  {
+    "name": "api",
+    "cwd": "apps/api",
+    "command": "pnpm lint",
+    "file": "src/teeth-probe.ts",
+    "content": "debugger;\n",
+    "expect": "no-debugger"
+  }
+]

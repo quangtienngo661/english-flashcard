@@ -67,6 +67,11 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      # Plants an error and expects the lint above to fail on it, so a config that is not loaded cannot pass unnoticed.
+      - name: Lint catches a planted error
+        working-directory: .
+        run: node scripts/lint-teeth.mjs api
+
       - name: Typecheck
         run: pnpm exec tsc --noEmit -p tsconfig.json
 
