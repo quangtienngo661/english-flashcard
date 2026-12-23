@@ -59,7 +59,7 @@ Bước 0's Prisma migration was executed with Claude writing/reviewing the plan
 
 - After merging into `main`, merge `main` back into `dev`.
 - **CI (`.github/workflows/ci.yml`)** runs on pull requests only (never re-runs on merge):
-  - `api`: lint, typecheck, build, unit tests, schema drift (`prisma migrate diff`), migration safety (`check-migrations.mjs`), documentation check (`pnpm test:docs`).
+  - `api`: lint (plus `scripts/lint-teeth.mjs`: a planted error must fail it), typecheck, build, unit tests, schema drift (`prisma migrate diff`), migration safety (`check-migrations.mjs`), documentation check (`pnpm test:docs`), ratchet over the whole repo (`scripts/ratchet.mjs`).
   - `api-integration`: real Postgres + Redis tests via Testcontainers (`pnpm test:integration`).
   - `web`: lint, typecheck, unit, build, Playwright + axe e2e.
   - `admin`: lint, typecheck, unit, build, mocked e2e.
@@ -96,6 +96,7 @@ pnpm run:dev                            # API :3000 + worker (or `pnpm start` + 
   - `pnpm smoke:buoc-7`: start API and worker with `AI_FAKE_ENABLED=true`, no `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`, and `JOB_QUEUE_PREFIX=wordmet-b7-smoke` on a fresh `english_learning_smoke_b7`.
 - **Admin & Web:** `apps/admin` (`pnpm dev` on `:5173`; first admin via `pnpm admin:grant <email>` in `apps/api`); `apps/web` (`pnpm dev` for landing, `pnpm dev:app` for learner app in Linux container on `:3001`, `pnpm cf:docker` for Worker build/e2e on Windows).
 - **Tests:**
+  - Ratchet: `node scripts/ratchet.mjs` fails when history or debt comments, unexplained lint suppressions or files over 500 lines outnumber `scripts/ratchet.json`. After a cleanup run it with `--update`; never raise a number by hand.
   - Root docs check: `pnpm test:docs` (`node --test "scripts/*.test.mjs" && node scripts/check-docs.mjs`)
   - API: `pnpm lint`, `pnpm exec tsc --noEmit`, `pnpm test`, `pnpm test:integration` (real Postgres via Testcontainers), `pnpm test:scale` (manual)
   - Web & Admin: `pnpm lint`, `pnpm typecheck`, `pnpm test`

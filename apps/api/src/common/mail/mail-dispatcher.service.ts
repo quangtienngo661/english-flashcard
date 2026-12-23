@@ -42,7 +42,7 @@ export class MailDispatcher implements OnApplicationShutdown {
 
   async drain(): Promise<void> {
     // Include batches registered during the wait as well as pending responses.
-    while (this.batches.size > 0) await Promise.all([...this.batches]);
+    while (this.batches.size > 0) await Promise.all(this.batches);
   }
 
   private register(jobs: MailJob[]): () => void {
